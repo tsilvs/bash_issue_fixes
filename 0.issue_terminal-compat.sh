@@ -7,4 +7,3 @@
 # exec xdg-terminal-exec -- "$@"
 # exec xdg-terminal-exec bash -c '"$@"' _ "$@"
 eval exec xdg-terminal-exec "$@"
-
