@@ -1,16 +1,12 @@
 [Unit]
-Description=Enable BT adapter connectable state for controller reconnect
+Description=Set BT adapter connectable for controller reconnect
 After=bluetooth.service
 Requires=bluetooth.service
 
 [Service]
 Type=oneshot
-# poll until adapter index is live (BlueZ finishes init), then set connectable
-ExecStart=/bin/bash -c \
-    'until btmgmt info 2>/dev/null | grep -q "^hci"; do sleep 1; done; \
-     btmgmt connectable on'
+ExecStart=/usr/bin/btmgmt connectable on
 RemainAfterExit=yes
-TimeoutStartSec=30
 
 [Install]
 WantedBy=bluetooth.target
