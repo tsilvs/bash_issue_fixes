@@ -1,0 +1,13 @@
+[Unit]
+Description=Apply LAN bypass policy routing for GSConnect
+After=network-online.target NetworkManager.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/etc/NetworkManager/dispatcher.d/90-gsconnect-lan-bypass boot vpn-up
+TimeoutStartSec=10
+
+[Install]
+WantedBy=multi-user.target

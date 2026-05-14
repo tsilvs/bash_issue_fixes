@@ -95,8 +95,29 @@ if [[ -n "${VID:-}" ]]; then
 		[[ "${modal^^}" =~ V${VID^^} ]] &&
 			HID_TARGET_BUS+="${d} [driver: ${drv:-unbound}]"$'\n'
 	done < <(ls /sys/bus/hid/devices/ 2>/dev/null)
+	# UHID fallback — UserspaceHID=true routes through /dev/uhid; check via hidraw
+	if [[ -z "$HID_TARGET_BUS" ]]; then
+		for hr_path in /sys/class/hidraw/hidraw*/device; do
+			[[ -e "$hr_path" ]] || continue
+			modal=$(cat "${hr_path}/modalias" 2>/dev/null || true)
+			[[ "${modal^^}" =~ V${VID^^} ]] || continue
+			hr_name=$(basename "$(dirname "$hr_path")")
+			drv=$(basename "$(readlink -f "${hr_path}/driver" 2>/dev/null)" 2>/dev/null || echo "unbound")
+			HID_TARGET_BUS+="${hr_name} [uhid, driver: ${drv}]"$'\n'
+		done
+	fi
 fi
 BT_INPUT_PATHS=$(ls /dev/input/by-path/ 2>/dev/null | grep -i blue || true)
+# UHID devices (UserspaceHID=true) don't appear with "bluetooth" in by-path — check via hidraw
+if [[ -z "$BT_INPUT_PATHS" ]] && [[ -n "${VID:-}" ]]; then
+	for hr_path in /sys/class/hidraw/hidraw*/device; do
+		[[ -e "$hr_path" ]] || continue
+		modal=$(cat "${hr_path}/modalias" 2>/dev/null || true)
+		[[ "${modal^^}" =~ V${VID^^} ]] || continue
+		inputs=$(ls "${hr_path}/input/" 2>/dev/null | tr '\n' ' ' || true)
+		[[ -n "${inputs// /}" ]] && BT_INPUT_PATHS+="${inputs% } (uhid)"
+	done
+fi
 
 # services that may claim HID input
 CONFLICT_SVCS=$(systemctl list-units --state=running --no-pager 2>/dev/null |
@@ -288,8 +309,11 @@ if [[ "$HID_PS_LOADED" -eq 0 ]] && [[ "$HID_SONY_LOADED" -eq 0 ]]; then
 fi
 
 [[ -z "$HID_TARGET_BUS" ]] && {
-	warn "HID" \
-		"No device bound in HID bus — downstream of connectable failure"
+	if [[ "$ADAPTER_CONNECTABLE" != "true" ]]; then
+		warn "HID" "No device bound in HID bus — downstream of connectable failure"
+	else
+		err "HID" "No device bound in HID bus — HID L2CAP not open (adapter connectable; likely ClassicBondedOnly auth rejection)"
+	fi
 	ISSUES=$((ISSUES + 1))
 }
 
@@ -302,7 +326,11 @@ fi
 printf '\n  %d issue(s) detected.\n' "$ISSUES"
 
 printf '\n  Causal chain (evidence-based):\n'
-arrow "Root: Adapter Connectable=${ADAPTER_CONNECTABLE:-unknown} — no page scan response to incoming connections"
+if [[ "$ADAPTER_CONNECTABLE" != "true" ]]; then
+    arrow "Root: Adapter Connectable=false — page scans not serviced; ${DEVICE_NAME} reconnect impossible"
+else
+    arrow "Adapter Connectable=true — page scans serviced"
+fi
 if [[ "$MGMT_FAIL_COUNT" -gt 0 ]]; then
     arrow "MGMT mode-set failure(s) detected → firmware rejected SET_BREDR/LE"
     if [[ -n "$CONTROLLER_MODE" ]]; then
@@ -337,5 +365,11 @@ if [[ "$ADAPTER_CONNECTABLE" != "true" ]]; then
         printf '    Fallback: sudo systemctl enable --now bluetooth-pscan.service\n'
         printf '      (forces page scan via: hciconfig hci0 pscan)\n'
     fi
+fi
+if [[ -z "$HID_TARGET_BUS" ]] && [[ "$ADAPTER_CONNECTABLE" == "true" ]]; then
+    printf '    HID L2CAP absent despite adapter connectable — likely ClassicBondedOnly auth rejection:\n'
+    printf '      sudo sed -i '"'"'/^ClassicBondedOnly/d'"'"' /etc/bluetooth/input.conf\n'
+    printf '      echo "ClassicBondedOnly=false" | sudo tee -a /etc/bluetooth/input.conf\n'
+    printf '      sudo systemctl restart bluetooth\n'
 fi
 printf '\n'

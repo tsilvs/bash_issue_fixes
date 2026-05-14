@@ -1,6 +1,7 @@
 [Unit]
 Description=Timer for bluetooth-pscan.service
 Requires=bluetooth.service
+After=bluetooth.service
 
 [Timer]
 OnBootSec=15s

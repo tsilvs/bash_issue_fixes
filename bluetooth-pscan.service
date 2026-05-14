@@ -7,6 +7,7 @@ Requires=bluetooth.service
 Type=oneshot
 ExecStart=/usr/bin/btmgmt connectable on
 RemainAfterExit=yes
+TimeoutStartSec=15
 
 [Install]
 WantedBy=bluetooth.target
