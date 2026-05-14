@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-
+# fix-permissions.sh — Fix QEMU/libvirt image permissions, SELinux contexts, and ACLs
+# Usage: source fix-permissions.sh; qemu.permissions.fix [OPTIONS] path...
+#
 # WARN: VERY WIP!!!
 
 qemu.permissions.fix() {
@@ -11,7 +13,8 @@ qemu.permissions.fix() {
 		}
 	done
 
-	local usage="$(cat <<-EOF
+	local usage
+	usage="$(cat <<-EOF
 		Usage: ${FUNCNAME[0]} [OPTIONS] path...
 		Fixes QEMU/libvirt image permissions, SELinux contexts, and qemu ACLs.
 
@@ -29,26 +32,52 @@ qemu.permissions.fix() {
 	local debug=0
 
 	# Parse options
-	while (( "$#" )) && [[ "$1" == -* ]]; do
+	while (("$#")) && [[ "$1" == -* ]]; do
 		case "$1" in
-			--verbose|-v) verbose=1; shift ;;
-			--help|-h) showhelp=1; shift ;;
-			--dry-run|-d) dryrun=1; shift ;;
-			--debug) debug=1; shift ;;
-			--) shift; break ;;
-			*) echo "Unknown option: $1" >&2; showhelp=1; return 1 ;;
+		--verbose | -v)
+			verbose=1
+			shift
+			;;
+		--help | -h)
+			showhelp=1
+			shift
+			;;
+		--dry-run | -d)
+			dryrun=1
+			shift
+			;;
+		--debug)
+			debug=1
+			shift
+			;;
+		--)
+			shift
+			break
+			;;
+		*)
+			echo "Unknown option: $1" >&2
+			showhelp=1
+			return 1
+			;;
 		esac
 	done
 
 	local paths=("$@")
 
-	[[ ${#paths[@]} -eq 0 ]] && { echo "Error: path(s) required" >&2; showhelp=1; return 1; }
+	[[ ${#paths[@]} -eq 0 ]] && {
+		echo "Error: path(s) required" >&2
+		showhelp=1
+		return 1
+	}
 
-	(( showhelp )) && { echo -e "${usage}"; return 0; }
+	((showhelp)) && {
+		echo -e "${usage}"
+		return 0
+	}
 
 	run_cmd() {
-		if (( dryrun )); then
-			echo "DRY-RUN: $@"
+		if ((dryrun)); then
+			echo "DRY-RUN: $*"
 		else
 			"$@"
 		fi
@@ -65,7 +94,7 @@ qemu.permissions.fix() {
 		local is_dir=0
 		[[ -d "$path" ]] && is_dir=1
 
-		(( debug || dryrun )) && {
+		((debug || dryrun)) && {
 			echo "=== Permissions Debug for $path ==="
 			local current="$path"
 			while [[ "$current" != "/" ]]; do
@@ -80,15 +109,17 @@ qemu.permissions.fix() {
 
 		# Fix permissions
 		((verbose)) && echo "  Fixing permissions..."
-		local user=$(id -un)
+		local user
+		user=$(id -un)
 		run_cmd sudo chown "$user:$user" "$path"
-		if (( is_dir )); then
+		if ((is_dir)); then
 			run_cmd sudo chmod 755 "$path"
 		else
 			run_cmd sudo chmod 644 "$path"
 			run_cmd sudo chmod a+r "$path"
 		fi
-		local parent=$(dirname "$path")
+		local parent
+		parent=$(dirname "$path")
 		while [[ "$parent" != "/" && "$parent" != "." ]]; do
 			run_cmd sudo chmod 755 "$parent"
 			parent=$(dirname "$parent")
@@ -97,11 +128,12 @@ qemu.permissions.fix() {
 		# Fix SELinux
 		((verbose)) && echo "  Fixing SELinux..."
 		local rflag=""
-		(( is_dir )) && rflag="-R"
+		((is_dir)) && rflag="-R"
 		run_cmd sudo chcon $rflag -t virt_image_t "$path"
 		run_cmd sudo setfattr -x security.selinux "$path" 2>/dev/null || true
 		run_cmd sudo semanage fcontext -d "/mnt/[^/]*/.*" 2>/dev/null || true
-		local abspath=$(realpath "$path" 2>/dev/null || readlink -f "$path" 2>/dev/null || echo "$path")
+		local abspath
+		abspath=$(realpath "$path" 2>/dev/null || readlink -f "$path" 2>/dev/null || echo "$path")
 		local fcontext="${abspath}(/.*)?"
 		run_cmd sudo semanage fcontext -a -t virt_image_t "$fcontext"
 		run_cmd sudo restorecon -R -F "$path"
@@ -109,7 +141,7 @@ qemu.permissions.fix() {
 		# Fix ACL
 		((verbose)) && echo "  Fixing ACLs..."
 		rflag=""
-		(( is_dir )) && rflag="-R"
+		((is_dir)) && rflag="-R"
 		run_cmd sudo setfacl $rflag -m u:qemu:rwx "$path"
 
 		((verbose)) && echo "Fixed: $path"

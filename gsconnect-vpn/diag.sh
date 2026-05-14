@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# gsconnect-vpn-diag.sh — GSConnect + VPN connectivity diagnostic report
-# Usage: ./0.issue_gsconnect_vpn.sh [phone-ip]
+# diag.sh — GSConnect + VPN connectivity diagnostic report
+# Usage: ./diag.sh [phone-ip]
 #
 # Produces a layered relational report:
 #   System → Interfaces → VPN Profiles → Routing → Firewall → GSConnect → Reachability → Diagnosis
@@ -17,27 +17,18 @@ GS_PORTS="1714-1764"
 GS_PORTS_TCP="1714:1764"
 GS_PORTS_UDP="1714:1764"
 
-# ── output helpers ─────────────────────────────────────────────────────────────
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PAD=34
-section() {
-	printf '\n\033[1;36m[%s/%s]\033[0m %s\n' "$1" "$SECTIONS" "$2"
-	printf '%.0s─' {1..68}
-	printf '\n'
-}
-row()    { printf "  %-${PAD}s %s\n" "$1:" "${2:-(none)}"; }
-ok()     { printf "  %-${PAD}s \033[32m%s\033[0m\n" "$1:" "${2:-ok}"; }
-warn()   { printf "  %-${PAD}s \033[33m%s\033[0m\n" "$1:" "${2:-?}"; }
-err()    { printf "  %-${PAD}s \033[31m%s\033[0m\n" "$1:" "${2:-✗}"; }
-arrow()  { printf '    \033[90m→\033[0m %s\n' "$*"; }
-indent() { sed 's/^/    /'; }
-gcount() { grep -c "$1" <<<"${2:-}" 2>/dev/null || true; }
+WIDTH=68
+source "${SCRIPT_DIR}/../lib/diag.sh"
 
 SECTIONS=7
+: "$SECTIONS"
 
-# ── single-pass data collection ────────────────────────────────────────────────
-# Interfaces
-IP_LINK=$(ip -br link 2>/dev/null || true)
+# IP_ADDR collected but unused; kept for future expansion
 IP_ADDR=$(ip -br addr 2>/dev/null || true)
+: "$IP_ADDR"
+
 IP_ROUTE_MAIN=$(ip route 2>/dev/null || true)
 IP_ROUTE_ALL=$(ip route show table all 2>/dev/null || true)
 
@@ -89,8 +80,8 @@ GS_PROCESS_COUNT=$(grep -c . <<<"${GS_PROCESS:-}" 2>/dev/null || echo 0)
 # GSConnect listeners
 GS_LISTEN_TCP=$(ss -tlnp 2>/dev/null | grep -E "171[4-9]|17[2-5][0-9]|176[0-4]" || true)
 GS_LISTEN_UDP=$(ss -ulnp 2>/dev/null | grep -E "171[4-9]|17[2-5][0-9]|176[0-4]" || true)
-GS_LISTEN_COUNT=$(($(grep -c . <<<"${GS_LISTEN_TCP:-}" 2>/dev/null || echo 0) +
-	$(grep -c . <<<"${GS_LISTEN_UDP:-}" 2>/dev/null || echo 0)))
+GS_LISTEN_COUNT=$(($(grep -c . <<<"${GS_LISTEN_TCP:-}" 2>/dev/null || echo 0) + \
+$(grep -c . <<<"${GS_LISTEN_UDP:-}" 2>/dev/null || echo 0)))
 
 # mDNS / Avahi
 AVAHI_RUNNING=$(systemctl is-active avahi-daemon 2>/dev/null || echo "inactive")
@@ -104,7 +95,7 @@ NM_VPN_ALL=$(nmcli -t -f NAME,TYPE connection show 2>/dev/null |
 
 # Check never-default (split-tunnel) for active VPNs
 NM_NEVER_DEFAULT_CHECK=""
-while IFS=: read -r name _type dev; do
+while IFS=: read -r name _type _dev; do
 	[[ -z "$name" ]] && continue
 	never=$(nmcli -t -f ipv4.never-default connection show "$name" 2>/dev/null |
 		awk -F: '{print $2}' || true)
@@ -143,7 +134,7 @@ PING_PHONE=""
 [[ -n "${PHONE_IP:-}" ]] && PING_PHONE=$(ping -c 2 -W 2 "$PHONE_IP" 2>/dev/null | tail -1 || true)
 
 # DNS resolution check
-DNS_LOCAL=$(resolvectl 2>/dev/null | grep "DNS Servers" | head -1 || \
+DNS_LOCAL=$(resolvectl 2>/dev/null | grep "DNS Servers" | head -1 ||
 	awk '/nameserver/ {print $2}' /etc/resolv.conf 2>/dev/null | tr '\n' ' ' || true)
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -192,7 +183,7 @@ printf '\n  Active VPN connections:\n'
 if [[ -n "$NM_VPN_ACTIVE" ]]; then
 	printf '%s\n' "$NM_VPN_ACTIVE" | awk -F: '{printf "    %-20s type: %-15s dev: %s\n", $1, $2, $3}' | indent
 else
-printf '    (no active VPN connections found)\n'
+	printf '    (no active VPN connections found)\n'
 fi
 
 printf '\n  All VPN profiles:\n'
@@ -365,7 +356,12 @@ printf '\n  Full routing table (main):\n'
 printf '%s\n' "$IP_ROUTE_MAIN" | indent
 
 # Check for common VPN kill-switch patterns
-NM_DISPATCHER_SCRIPTS=$(ls /etc/NetworkManager/dispatcher.d/ 2>/dev/null | grep -iE "vpn|kill.switch|firewall" || true)
+NM_DISPATCHER_SCRIPTS=""
+for f in /etc/NetworkManager/dispatcher.d/*; do
+	[[ -e "$f" ]] || continue
+	[[ "$(basename "$f")" =~ [Vv][Pp][Nn]|[Kk]ill.[Ss]witch|[Ff]irewall ]] && NM_DISPATCHER_SCRIPTS+="$(basename "$f") "
+done
+NM_DISPATCHER_SCRIPTS="${NM_DISPATCHER_SCRIPTS% }"
 if [[ -n "$NM_DISPATCHER_SCRIPTS" ]]; then
 	printf '\n  NetworkManager dispatcher scripts (VPN-related):\n'
 	printf '%s\n' "$NM_DISPATCHER_SCRIPTS" | indent
@@ -388,7 +384,7 @@ fi
 # 2. Split-tunnel config
 if [[ -n "$NM_NEVER_DEFAULT_CHECK" ]]; then
 	while IFS= read -r line; do
-		grep -q "never-default=no\|never-default=?\|never-default=$" <<<"$line" 2>/dev/null || \
+		grep -q "never-default=no\|never-default=?\|never-default=$" <<<"$line" 2>/dev/null ||
 			grep -qv "never-default=yes" <<<"$line" 2>/dev/null
 		if [[ $? -eq 0 ]] || ! grep -q "never-default=yes" <<<"$line" 2>/dev/null; then
 			:
@@ -480,16 +476,19 @@ fi
 printf '\n  Recommended actions:\n'
 IDX=1
 if [[ -n "$DEFAULT_VIA_VPN" ]]; then
-	printf '    %d.  Enable split-tunneling (preferred fix):\n' "$IDX"; IDX=$((IDX+1))
+	printf '    %d.  Enable split-tunneling (preferred fix):\n' "$IDX"
+	IDX=$((IDX + 1))
 	printf '        nmcli connection modify "<VPN-NAME>" ipv4.never-default yes\n'
 	printf '        nmcli connection up "<VPN-NAME>"\n'
-	printf '    %d.  OR add explicit LAN route:\n' "$IDX"; IDX=$((IDX+1))
-	[[ -n "$LAN_SUBNETS" ]] && \
+	printf '    %d.  OR add explicit LAN route:\n' "$IDX"
+	IDX=$((IDX + 1))
+	[[ -n "$LAN_SUBNETS" ]] &&
 		printf '        sudo ip route add %s via %s dev %s\n' \
 			"$(head -1 <<<"$LAN_SUBNETS")" "${LAN_GW:-<gw>}" "${LAN_DEFAULT_IFACE:-<lan-iface>}"
 fi
 if [[ -n "$FW_GS_DROPS" ]] || [[ "$FIREWALLD_ACTIVE" == "active" ]]; then
-	printf '    %d.  Open GSConnect ports in firewall:\n' "$IDX"; IDX=$((IDX+1))
+	printf '    %d.  Open GSConnect ports in firewall:\n' "$IDX"
+	IDX=$((IDX + 1))
 	printf '        # firewalld:\n'
 	printf '        sudo firewall-cmd --permanent --add-port=%s/tcp\n' "$GS_PORTS_TCP"
 	printf '        sudo firewall-cmd --permanent --add-port=%s/udp\n' "$GS_PORTS_UDP"
@@ -499,13 +498,15 @@ if [[ -n "$FW_GS_DROPS" ]] || [[ "$FIREWALLD_ACTIVE" == "active" ]]; then
 	printf '        sudo ufw allow %s/udp\n' "$GS_PORTS_UDP"
 fi
 if [[ "$GS_PROCESS_COUNT" -eq 0 ]]; then
-	printf '    %d.  Start GSConnect / KDE Connect:\n' "$IDX"; IDX=$((IDX+1))
+	printf '    %d.  Start GSConnect / KDE Connect:\n' "$IDX"
+	IDX=$((IDX + 1))
 	printf '        # Launch via GNOME Shell extension or:\n'
 	printf '        systemctl --user restart kdeconnect 2>/dev/null || \\\n'
 	printf '            flatpak run org.gnome.Shell.Extensions 2>/dev/null\n'
 fi
 if [[ "$AVAHI_RUNNING" != "active" ]]; then
-	printf '    %d.  Start mDNS for device discovery:\n' "$IDX"; IDX=$((IDX+1))
+	printf '    %d.  Start mDNS for device discovery:\n' "$IDX"
+	IDX=$((IDX + 1))
 	printf '        sudo systemctl enable --now avahi-daemon\n'
 fi
 printf '\n'

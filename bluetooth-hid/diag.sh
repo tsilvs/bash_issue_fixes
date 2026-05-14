@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# bt-diag.sh — Structured Bluetooth device diagnostic report
-# Usage: ./bt-diag.sh [device-name]
+# diag.sh — Structured Bluetooth device diagnostic report
+# Usage: ./diag.sh [device-name]
 #
 # Produces a layered relational report:
 #   Adapter → Device Pairing → HID Binding → Config → Services → Logs → Diagnosis
@@ -13,23 +13,13 @@ DEVICE_NAME="${1:-Wireless Controller}"
 KERNEL=$(uname -r)
 NOW=$(date '+%Y-%m-%d %H:%M %Z')
 
-# ── output helpers ─────────────────────────────────────────────────────────────
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PAD=32
-section() {
-	printf '\n\033[1;36m[%s/%s]\033[0m %s\n' "$1" "$SECTIONS" "$2"
-	printf '%.0s─' {1..64}
-	printf '\n'
-}
-row() { printf "  %-${PAD}s %s\n" "$1:" "${2:-(none)}"; }
-ok() { printf "  %-${PAD}s \033[32m%s\033[0m\n" "$1:" "${2:-ok}"; }
-warn() { printf "  %-${PAD}s \033[33m%s\033[0m\n" "$1:" "${2:-?}"; }
-err() { printf "  %-${PAD}s \033[31m%s\033[0m\n" "$1:" "${2:-✗}"; }
-arrow() { printf '    \033[90m→\033[0m %s\n' "$*"; }
-indent() { sed 's/^/    /'; }
-# grep -c returns exit 1 on zero matches; || 0 keeps it numeric
-gcount() { grep -c "$1" <<<"${2:-}" 2>/dev/null || true; }
+WIDTH=64
+source "${SCRIPT_DIR}/../lib/diag.sh"
 
 SECTIONS=6
+: "$SECTIONS"
 
 # ── resolve MAC from device name ───────────────────────────────────────────────
 DEVICE_MAC=$(bluetoothctl devices 2>/dev/null |
@@ -107,7 +97,12 @@ if [[ -n "${VID:-}" ]]; then
 		done
 	fi
 fi
-BT_INPUT_PATHS=$(ls /dev/input/by-path/ 2>/dev/null | grep -i blue || true)
+BT_INPUT_PATHS=""
+for p in /dev/input/by-path/*; do
+	[[ -e "$p" ]] || continue
+	[[ "$(basename "$p")" =~ [Bb]lue ]] && BT_INPUT_PATHS+="$(basename "$p") "
+done
+BT_INPUT_PATHS="${BT_INPUT_PATHS% }"
 # UHID devices (UserspaceHID=true) don't appear with "bluetooth" in by-path — check via hidraw
 if [[ -z "$BT_INPUT_PATHS" ]] && [[ -n "${VID:-}" ]]; then
 	for hr_path in /sys/class/hidraw/hidraw*/device; do
@@ -327,49 +322,49 @@ printf '\n  %d issue(s) detected.\n' "$ISSUES"
 
 printf '\n  Causal chain (evidence-based):\n'
 if [[ "$ADAPTER_CONNECTABLE" != "true" ]]; then
-    arrow "Root: Adapter Connectable=false — page scans not serviced; ${DEVICE_NAME} reconnect impossible"
+	arrow "Root: Adapter Connectable=false — page scans not serviced; ${DEVICE_NAME} reconnect impossible"
 else
-    arrow "Adapter Connectable=true — page scans serviced"
+	arrow "Adapter Connectable=true — page scans serviced"
 fi
 if [[ "$MGMT_FAIL_COUNT" -gt 0 ]]; then
-    arrow "MGMT mode-set failure(s) detected → firmware rejected SET_BREDR/LE"
-    if [[ -n "$CONTROLLER_MODE" ]]; then
-        arrow "  ControllerMode=${CONTROLLER_MODE} in main.conf triggered the failing MGMT command"
-    fi
-    arrow "  → BlueZ connectable-setup aborted → Connectable=false"
+	arrow "MGMT mode-set failure(s) detected → firmware rejected SET_BREDR/LE"
+	if [[ -n "$CONTROLLER_MODE" ]]; then
+		arrow "  ControllerMode=${CONTROLLER_MODE} in main.conf triggered the failing MGMT command"
+	fi
+	arrow "  → BlueZ connectable-setup aborted → Connectable=false"
 fi
 if [[ "$ADAPTER_CONNECTABLE" != "true" ]]; then
-    if [[ -n "$PSCAN_SERVICE_STATE" ]]; then
-        arrow "bluetooth-pscan.service state: ${PSCAN_SERVICE_STATE}"
-        arrow "  HCI page scan override: ${HCI_PSCAN_STATE:-unknown}"
-    fi
-    arrow "${DEVICE_NAME} powers on → sends BR/EDR page scans to ${ADAPTER_MAC:-adapter}"
-    arrow "Host not accepting page scans → no response → controller stays in connecting loop"
-    arrow "L2CAP HID channels never open → HID profile never activates → no /dev/input"
+	if [[ -n "$PSCAN_SERVICE_STATE" ]]; then
+		arrow "bluetooth-pscan.service state: ${PSCAN_SERVICE_STATE}"
+		arrow "  HCI page scan override: ${HCI_PSCAN_STATE:-unknown}"
+	fi
+	arrow "${DEVICE_NAME} powers on → sends BR/EDR page scans to ${ADAPTER_MAC:-adapter}"
+	arrow "Host not accepting page scans → no response → controller stays in connecting loop"
+	arrow "L2CAP HID channels never open → HID profile never activates → no /dev/input"
 fi
 
 printf '\n  Recommended actions:\n'
 if [[ "$MGMT_FAIL_COUNT" -gt 0 ]] && [[ -n "$CONTROLLER_MODE" ]]; then
-    printf '    1.  Comment out ControllerMode in /etc/bluetooth/main.conf\n'
-    printf '    2.  sudo systemctl restart bluetooth\n'
+	printf '    1.  Comment out ControllerMode in /etc/bluetooth/main.conf\n'
+	printf '    2.  sudo systemctl restart bluetooth\n'
 fi
-printf '    %s  Verify Connectable state:\n' "$( [[ $MGMT_FAIL_COUNT -gt 0 && -n "$CONTROLLER_MODE" ]] && echo 3 || echo 1 )"
+printf '    %s  Verify Connectable state:\n' "$([[ $MGMT_FAIL_COUNT -gt 0 && -n "$CONTROLLER_MODE" ]] && echo 3 || echo 1)"
 printf '        dbus-send --system --print-reply --dest=org.bluez /org/bluez/hci0 \\\n'
 printf '            org.freedesktop.DBus.Properties.GetAll string:org.bluez.Adapter1 \\\n'
 printf '            | grep -A2 Connectable\n'
 if [[ "$ADAPTER_CONNECTABLE" != "true" ]]; then
-    if [[ "$PSCAN_SERVICE_STATE" == "active" ]]; then
-        printf '    ⚠ bluetooth-pscan.service is active but Connectable is still false\n'
-        printf '      → hciconfig pscan may not be effective on this adapter/host\n'
-    else
-        printf '    Fallback: sudo systemctl enable --now bluetooth-pscan.service\n'
-        printf '      (forces page scan via: hciconfig hci0 pscan)\n'
-    fi
+	if [[ "$PSCAN_SERVICE_STATE" == "active" ]]; then
+		printf '    ⚠ bluetooth-pscan.service is active but Connectable is still false\n'
+		printf '      → hciconfig pscan may not be effective on this adapter/host\n'
+	else
+		printf '    Fallback: sudo systemctl enable --now bluetooth-pscan.service\n'
+		printf '      (forces page scan via: hciconfig hci0 pscan)\n'
+	fi
 fi
 if [[ -z "$HID_TARGET_BUS" ]] && [[ "$ADAPTER_CONNECTABLE" == "true" ]]; then
-    printf '    HID L2CAP absent despite adapter connectable — likely ClassicBondedOnly auth rejection:\n'
-    printf '      sudo sed -i '"'"'/^ClassicBondedOnly/d'"'"' /etc/bluetooth/input.conf\n'
-    printf '      echo "ClassicBondedOnly=false" | sudo tee -a /etc/bluetooth/input.conf\n'
-    printf '      sudo systemctl restart bluetooth\n'
+	printf '    HID L2CAP absent despite adapter connectable — likely ClassicBondedOnly auth rejection:\n'
+	printf '      sudo sed -i '"'"'/^ClassicBondedOnly/d'"'"' /etc/bluetooth/input.conf\n'
+	printf '      echo "ClassicBondedOnly=false" | sudo tee -a /etc/bluetooth/input.conf\n'
+	printf '      sudo systemctl restart bluetooth\n'
 fi
 printf '\n'

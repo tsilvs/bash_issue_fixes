@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 echo "installing files"
-sudo cp /var/mnt/data/myrepo/tsilvs/bash_issue_fixes/bluetooth-pscan.{service,timer} /etc/systemd/system/
+sudo cp "${SCRIPT_DIR}/pscan.service" /etc/systemd/system/bluetooth-pscan.service
+sudo cp "${SCRIPT_DIR}/pscan.timer" /etc/systemd/system/bluetooth-pscan.timer
 echo "daemon reload"
 sudo systemctl daemon-reload
 echo "enable timer"

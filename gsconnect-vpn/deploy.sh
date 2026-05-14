@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Installs NM dispatcher: keeps LAN traffic local when VPN is active.
-# Usage: sudo ./gsconnect-lan-bypass.deploy.sh
+# deploy.sh — Installs NM dispatcher: keeps LAN traffic local when VPN is active.
+# Usage: sudo ./deploy.sh
 
 set -euo pipefail
 

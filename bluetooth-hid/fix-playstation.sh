@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# fix-playstation.sh — Enable hid-playstation and allow HID reconnect without re-auth
+# Usage: sudo ./fix-playstation.sh
 
 echo "hid-playstation" | sudo tee /etc/modules-load.d/hid-playstation.conf
 

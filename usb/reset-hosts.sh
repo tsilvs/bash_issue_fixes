@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# reset-hosts.sh — Reset all USB host controllers (useful after a faulty device)
+# Usage: sudo ./reset-hosts.sh
 
 # SCRIPT_DIR="$(dirname "${BASH_SOURCE[0]}")"
 
@@ -14,19 +16,16 @@ sleep_secs="1"
 # * 'ehci-pci' - USB 2.0
 # * 'xhci_hcd' - USB 3.0
 echo "Looking for USB standards ..."
-for usb_std in "$base/"?hci[-_]?c*
-do
+for usb_std in "$base/"?hci[-_]?c*; do
 	echo "* USB standard '$usb_std' ..."
-	for dev_path in "$usb_std/"*:*
-	do
+	for dev_path in "$usb_std/"*:*; do
 		dev="$(basename "$dev_path")"
 		echo "  - Resetting device '$dev' ..."
-		printf '%s' "$dev" | sudo tee "$usb_std/unbind" > /dev/null
+		printf '%s' "$dev" | sudo tee "$usb_std/unbind" >/dev/null
 		sleep "$sleep_secs"
-		printf '%s' "$dev" | sudo tee "$usb_std/bind" > /dev/null
+		printf '%s' "$dev" | sudo tee "$usb_std/bind" >/dev/null
 		echo "    done."
 	done
 	echo "  done."
 done
 echo "done."
-
