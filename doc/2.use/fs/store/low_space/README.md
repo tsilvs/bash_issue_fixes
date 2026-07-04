@@ -36,14 +36,7 @@ Every app, profile, flatpak, log lives on `/var`. Summing free space across file
 
 ### "<1 GB" is truthful, not misreport
 
-`gsd-housekeeping` config:
-
-```
-free-percent-notify        0.05   # <5% free
-free-size-gb-no-notify     1      # suppress notification if free > 1 GB
-```
-
-Second key suppresses warning whenever free > 1 GB — regardless of percentage. Every "<1 GB left" popup means `/var` _genuinely_ had <1 GB at that instant. `gsd-housekeeping` log entry (`failed to launch /usr/bin/flatpak/var` — broken "Examine" button on Bazzite) lands inside hard-full window. Notification target = `/var`.
+GNOME's `gsd-housekeeping` notification (`free-size-gb-no-notify 1`) suppresses the warning whenever free > 1 GB — every "<1 GB left" popup means `/var` _genuinely_ had <1 GB at that instant. Notification target = `/var`. GNOME-specific config + the broken "Examine" button fix (Bazzite) split out to [`de/gnome/housekeeping/`](../../../de/gnome/housekeeping/README.md).
 
 ### Prime suspect: coredump storm
 
@@ -139,7 +132,7 @@ History shows `chromium.profile.copy Fam` — multi-GB-class duplicates. Run `ch
 ### 8. Long-term
 
 - Move bulk data (`/var/home` media, brew) to secondary data drive via symlink/bind-mount.
-- Optionally lower nag threshold: `gsettings set org.gnome.settings-daemon.plugins.housekeeping free-percent-notify 0.05` (already at 0.05 — raising `free-size-gb-no-notify` to e.g. 0 would surface all dips, not hide them).
+- GNOME notification nag threshold tuning: see [`de/gnome/housekeeping/`](../../../de/gnome/housekeeping/README.md).
 
 ## Automation (unattended)
 
@@ -191,3 +184,7 @@ Avoid:
 - `composefs / 100%` is cosmetic — normal for ostree/composefs, ignore.
 - `/boot` and `/boot/efi` not implicated.
 - `/tmp` and `/dev/shm` are tmpfs — not implicated.
+
+## GNOME notification + "Examine" button
+
+GNOME-specific `gsd-housekeeping` notification behavior + broken "Examine" button (flatpak baobab, Bazzite) fixes: see [`de/gnome/housekeeping/`](../../../de/gnome/housekeeping/README.md).
