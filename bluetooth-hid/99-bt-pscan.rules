@@ -1,0 +1,10 @@
+# 99-bt-pscan.rules — Force Bluetooth adapter page scan when hci device appears
+#
+# This fires immediately when the kernel brings up a Bluetooth adapter,
+# avoiding the race condition and blind retry of a wall-clock timer.
+#
+# Install: sudo cp 99-bt-pscan.rules /etc/udev/rules.d/
+#          sudo udevadm control --reload-rules
+#          sudo udevadm trigger --subsystem-match=bluetooth
+
+ACTION=="add", SUBSYSTEM=="bluetooth", KERNEL=="hci[0-9]*", RUN+="/usr/bin/btmgmt connectable on"

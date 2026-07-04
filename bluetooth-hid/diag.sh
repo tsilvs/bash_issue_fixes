@@ -124,7 +124,9 @@ MGMT_FAIL_COUNT=$(gcount "Failed to set mode" "$JOURNAL_BT")
 MGMT_FAIL_LINES=$(grep "Failed to set mode" <<<"$JOURNAL_BT" | tail -3 || true)
 MAC_EVENTS=$(grep -i "${DEVICE_MAC//:/_}\|${DEVICE_MAC}" <<<"$JOURNAL_BT" |
 	tail -8 || true)
+UDEV_PSCAN_RULE=$(test -f /etc/udev/rules.d/99-bt-pscan.rules && echo "installed" || echo "missing")
 PSCAN_SERVICE_STATE=$(systemctl is-active bluetooth-pscan.service 2>/dev/null || true)
+: "$PSCAN_SERVICE_STATE"
 HCI_PSCAN_STATE=$(hciconfig hci0 2>/dev/null | grep -oE 'PSCAN|ISCAN' | tr '\n' ' ' || true)
 
 # MAC locally-administered bit (bit1 of first octet → non-factory address)
@@ -334,9 +336,11 @@ if [[ "$MGMT_FAIL_COUNT" -gt 0 ]]; then
 	arrow "  → BlueZ connectable-setup aborted → Connectable=false"
 fi
 if [[ "$ADAPTER_CONNECTABLE" != "true" ]]; then
-	if [[ -n "$PSCAN_SERVICE_STATE" ]]; then
-		arrow "bluetooth-pscan.service state: ${PSCAN_SERVICE_STATE}"
+	if [[ "$UDEV_PSCAN_RULE" == "installed" ]]; then
+		arrow "udev rule 99-bt-pscan.rules is installed"
 		arrow "  HCI page scan override: ${HCI_PSCAN_STATE:-unknown}"
+	else
+		arrow "udev rule 99-bt-pscan.rules is NOT installed"
 	fi
 	arrow "${DEVICE_NAME} powers on → sends BR/EDR page scans to ${ADAPTER_MAC:-adapter}"
 	arrow "Host not accepting page scans → no response → controller stays in connecting loop"
@@ -353,12 +357,16 @@ printf '        dbus-send --system --print-reply --dest=org.bluez /org/bluez/hci
 printf '            org.freedesktop.DBus.Properties.GetAll string:org.bluez.Adapter1 \\\n'
 printf '            | grep -A2 Connectable\n'
 if [[ "$ADAPTER_CONNECTABLE" != "true" ]]; then
-	if [[ "$PSCAN_SERVICE_STATE" == "active" ]]; then
-		printf '    ⚠ bluetooth-pscan.service is active but Connectable is still false\n'
-		printf '      → hciconfig pscan may not be effective on this adapter/host\n'
+	if [[ "$UDEV_PSCAN_RULE" == "installed" ]]; then
+		cat <<-'EOF'
+			    ⚠ udev rule is installed but Connectable is still false
+			      → btmgmt connectable on may not be effective on this adapter/host
+			      → check: sudo udevadm test /sys/class/bluetooth/hci0
+		EOF
 	else
-		printf '    Fallback: sudo systemctl enable --now bluetooth-pscan.service\n'
-		printf '      (forces page scan via: hciconfig hci0 pscan)\n'
+		printf '    Fallback: sudo cp 99-bt-pscan.rules /etc/udev/rules.d/\n'
+		printf '      sudo udevadm control --reload-rules\n'
+		printf '      sudo udevadm trigger --subsystem-match=bluetooth\n'
 	fi
 fi
 if [[ -z "$HID_TARGET_BUS" ]] && [[ "$ADAPTER_CONNECTABLE" == "true" ]]; then

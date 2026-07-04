@@ -1,0 +1,11 @@
+[Unit]
+Description=/var safe unattended cleanup
+ConditionACPower=true
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/var-cleanup.sh
+Nice=19
+IOSchedulingClass=idle
+CPUQuota=20%

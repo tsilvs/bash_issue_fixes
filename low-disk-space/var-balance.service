@@ -1,0 +1,13 @@
+[Unit]
+Description=btrfs balance /var (idle, throttled, bounded)
+ConditionACPower=true
+ConditionPathIsReadWrite=/var
+After=local-fs.target var-cleanup.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/var-balance.sh
+Nice=19
+IOSchedulingClass=idle
+CPUQuota=10%
+TimeoutStartSec=6h
